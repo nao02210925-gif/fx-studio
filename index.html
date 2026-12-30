@@ -158,14 +158,14 @@ for(const n in PRESETS){const b=document.createElement('button');b.textContent=n
 apply(PRESETS['インパクト']);
 
 let src=null,isVid=false,vid=document.createElement('video'),img=null,imp=0,t0=performance.now();
-vid.loop=true;vid.playsInline=true;vid.crossOrigin='anonymous';
+vid.loop=true;vid.playsInline=true;vid.muted=true;vid.preload='auto';vid.setAttribute('playsinline','');vid.setAttribute('webkit-playsinline','');vid.crossOrigin='anonymous';
 function load(f){if(!f)return;const url=URL.createObjectURL(f);$('#drop').style.display='none';
- if(f.type.startsWith('video')){isVid=true;vid.src=url;vid.muted=false;vid.onloadedmetadata=()=>{setSize(vid.videoWidth,vid.videoHeight);vid.play()};src=vid}
+ if(f.type.startsWith('video')){isVid=true;vid.src=url;vid.onloadedmetadata=()=>setSize(vid.videoWidth,vid.videoHeight);vid.onloadeddata=()=>vid.play().catch(()=>{});vid.onerror=()=>alert('この動画は再生できません(コーデック非対応): '+(vid.error&&vid.error.message));vid.load();src=vid;vid.play().catch(()=>{})}
  else{isVid=false;img=new Image();img.onload=()=>{setSize(img.naturalWidth,img.naturalHeight);src=img};img.src=url}}
 function setSize(w,h){const m=Math.min(1,1920/Math.max(w,h));cv.width=Math.round(w*m)&~1;cv.height=Math.round(h*m)&~1;gl.viewport(0,0,cv.width,cv.height)}
 $('#file').onchange=e=>load(e.target.files[0]);
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
-$('#play').onclick=()=>{if(isVid)vid.paused?vid.play():vid.pause()};
+$('#play').onclick=()=>{if(isVid)vid.paused?vid.play().catch(()=>{}):vid.pause()};
 $('#seek').oninput=e=>{if(isVid&&vid.duration)vid.currentTime=e.target.value/1000*vid.duration};
 const hit=()=>imp=1;$('#impact').onclick=hit;
 addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT'){e.preventDefault();hit()}});
@@ -190,7 +190,7 @@ $('#rec').onclick=async()=>{
  if(mr){mr.stop();return}
  if(!src)return alert('先にファイルを開いてください');
  const stream=cv.captureStream(30);
- if(isVid){try{const ac=new AudioContext();const s=ac.createMediaElementSource(vid);const d=ac.createMediaStreamDestination();s.connect(d);s.connect(ac.destination);d.stream.getAudioTracks().forEach(x=>stream.addTrack(x))}catch(e){}
+ if(isVid){vid.muted=false;try{const ac=new AudioContext();const s=ac.createMediaElementSource(vid);const d=ac.createMediaStreamDestination();s.connect(d);s.connect(ac.destination);d.stream.getAudioTracks().forEach(x=>stream.addTrack(x))}catch(e){}
   vid.currentTime=0;vid.play()}
  const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
  const chunks=[];mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:12e6});
