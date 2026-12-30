@@ -81,10 +81,10 @@ void main(){
  u+=shake*.02*(vec2(n(st),n(st+7.))-.5)*(1.+I*4.);
  if(pixel>0.){float g=mix(2000.,40.,pixel);u=floor(u*g)/g;}
  // glitch blocks
- float gl_=glitch*(.25+I*1.2);
+ float gls=glitch*(.25+I*1.2);
  float band=floor(u.y*(12.+n(st)*30.));
- float on=step(1.-gl_*.5,n(band+st*3.));
- u.x+=on*(n(band*3.+st)-.5)*.25*gl_;
+ float on=step(1.-gls*.5,n(band+st*3.));
+ u.x+=on*(n(band*3.+st)-.5)*.25*gls;
  // vhs wobble
  u.x+=vhs*.004*sin(u.y*400.+t*10.)*(.5+n(st))+vhs*.02*step(.98,n(floor(u.y*30.)+st))*(n(st+3.)-.5);
  // chroma / rgb split (radial + horizontal)
