@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>FX Studio – ローカル動画・写真エフェクト</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b0b12">
+<meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#0b0b12;--panel:#141420;--line:#262638;--acc:#7c5cff;--acc2:#00e5ff;--tx:#e8e8f4}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;background:var(--bg);color:var(--tx);font:13px system-ui,sans-serif;overflow:hidden}
+aside{width:320px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:14px}
+h1{font-size:18px;margin:0 0 10px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;color:transparent}
+h2{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8a8aa8;margin:16px 0 6px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:0;background:radial-gradient(circle at 50% 40%,#1a1a2c,#07070c)}
+canvas{max-width:100%;max-height:100%;box-shadow:0 0 60px #7c5cff33;border-radius:6px}
+#drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;color:#8a8aa8;font-size:18px;text-align:center;line-height:1.8}
+bar,.bar{display:flex;gap:8px;align-items:center;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line);flex-wrap:wrap}
+button,label.btn{background:#1e1e30;border:1px solid var(--line);color:var(--tx);padding:7px 12px;border-radius:7px;cursor:pointer;font-size:12px}
+button:hover,label.btn:hover{border-color:var(--acc)}
+button.pri{background:linear-gradient(90deg,var(--acc),#a04cff);border:0;font-weight:600}
+button.rec{background:#e5253d;border:0;font-weight:600}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.row{display:grid;grid-template-columns:90px 1fr 34px;align-items:center;gap:6px;margin:3px 0}
+.row span:last-child{color:#8a8aa8;text-align:right;font-size:11px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+#seek{flex:1;min-width:120px}
+#impact{width:100%;padding:12px;font-size:14px;margin-top:6px}
+small{color:#8a8aa8}
+@media(max-width:800px){
+ body{flex-direction:column-reverse;height:100dvh}
+ aside{width:100%;height:42%;border-right:0;border-top:1px solid var(--line)}
+ main{flex:1;min-height:0}
+ #stage{padding:6px}
+ .bar{padding:8px;gap:6px}
+ button,label.btn{padding:10px 12px;font-size:13px}
+ input[type=range]{height:28px}
+}
+</style>
+</head>
+<body>
+<aside>
+  <h1>⚡ FX Studio</h1>
+  <small>すべてブラウザ内で処理。ファイルは外部に送信されません。</small>
+  <h2>プリセット</h2>
+  <div class="presets" id="presets"></div>
+  <button class="pri" id="impact">💥 IMPACT (Space)</button>
+  <small>クリック/Spaceで衝撃ズーム+RGBずれ+フラッシュ。録画中に押して演出できます。</small>
+  <div id="controls"></div>
+  <h2>オート</h2>
+  <div class="row"><span>ビートパルス</span><input type="checkbox" id="beat"><span></span></div>
+  <div class="row"><span>BPM</span><input type="range" id="bpm" min="60" max="180" value="120"><span id="bpmv">120</span></div>
+</aside>
+<main>
+  <div id="stage" style="position:relative"><canvas id="cv" width="1280" height="720"></canvas>
+    <div id="drop">写真・動画をドロップ<br>または下の「ファイルを開く」</div></div>
+  <div class="bar">
+    <label class="btn">📂 ファイルを開く<input type="file" id="file" accept="image/*,video/*" hidden></label>
+    <button id="play">▶/❚❚</button>
+    <input type="range" id="seek" min="0" max="1000" value="0">
+    <button id="png">🖼 PNG保存</button>
+    <button id="rec" class="rec">● 録画(MP4)</button>
+  </div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const cv=$('#cv'),gl=cv.getContext('webgl',{preserveDrawingBuffer:true,antialias:false});
+const VS=`attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;uv.y=1.-uv.y;gl_Position=vec4(p,0,1);}`;
+const FS=`precision highp float;varying vec2 uv;uniform sampler2D tex;uniform float t,imp,asp;uniform vec2 res;
+uniform float rgb,glitch,shake,bloom,neon,contrast,sat,temp,vig,grain,scan,vhs,leak,zoom,chroma,pixel,fade;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(float x){return fract(sin(x*91.345)*47453.5453);}
+vec3 S(vec2 u){return texture2D(tex,clamp(u,0.,1.)).rgb;}
+void main(){
+ vec2 u=uv; float I=imp;
+ // zoom + shake
+ u=(u-.5)/(1.+zoom*.0+I*.12*zoom/ max(zoom,.0001)*step(.0001,zoom)+ I*.08)+.5;
+ float st=floor(t*24.);
+ u+=shake*.02*(vec2(n(st),n(st+7.))-.5)*(1.+I*4.);
+ if(pixel>0.){float g=mix(2000.,40.,pixel);u=floor(u*g)/g;}
+ // glitch blocks
+ float gl_=glitch*(.25+I*1.2);
+ float band=floor(u.y*(12.+n(st)*30.));
+ float on=step(1.-gl_*.5,n(band+st*3.));
+ u.x+=on*(n(band*3.+st)-.5)*.25*gl_;
+ // vhs wobble
+ u.x+=vhs*.004*sin(u.y*400.+t*10.)*(.5+n(st))+vhs*.02*step(.98,n(floor(u.y*30.)+st))*(n(st+3.)-.5);
+ // chroma / rgb split (radial + horizontal)
+ float amt=rgb*.012+I*.025+vhs*.004+chroma*.02;
+ vec2 d=(u-.5); vec2 dir=normalize(d+1e-5)*length(d)*chroma+vec2(1.,0.)*rgb;
+ vec3 c;
+ c.r=S(u+dir*amt).r; c.g=S(u).g; c.b=S(u-dir*amt).b;
+ // bloom (golden spiral blur)
+ if(bloom>0.){vec3 b=vec3(0.);float sc=0.;
+  for(int i=0;i<16;i++){float a=float(i)*2.39996;float r=sqrt(float(i)+.5)/4.*.02*(1.+I);
+   vec3 s=S(u+vec2(cos(a),sin(a)*asp)*r);float l=max(0.,dot(s,vec3(.33))-.55);b+=s*l;sc+=1.;}
+  c+=b/sc*bloom*6.;}
+ // neon edges
+ if(neon>0.){vec2 px=1./res;
+  float l1=dot(S(u+vec2(px.x,0.)),vec3(.33)),l2=dot(S(u-vec2(px.x,0.)),vec3(.33)),l3=dot(S(u+vec2(0.,px.y)),vec3(.33)),l4=dot(S(u-vec2(0.,px.y)),vec3(.33));
+  float e=length(vec2(l1-l2,l3-l4))*6.;
+  vec3 col=.5+.5*cos(6.283*(vec3(0.,.33,.67)+t*.2+u.x));
+  c+=col*e*neon*1.5;}
+ // color grade
+ c+=vec3(.06,.0,-.06)*temp;
+ float lum=dot(c,vec3(.299,.587,.114));
+ c=mix(vec3(lum),c,sat);
+ c=(c-.5)*contrast+.5;
+ // teal-orange split tone
+ c=mix(c,c*vec3(1.08,1.0,.92)+vec3(0.,.01,.03)*(1.-lum),abs(temp)*.0+.0);
+ // light leak
+ if(leak>0.){float k=.5+.5*sin(t*.7);vec2 q=u-vec2(1.1-.3*k,.1);
+  c+=vec3(1.,.35,.1)*exp(-dot(q,q)*5.)*leak*(.6+.4*sin(t*2.));
+  c+=vec3(.9,.1,.5)*exp(-dot(u-vec2(-.1,.9),u-vec2(-.1,.9))*6.)*leak*.5;}
+ // scanlines
+ c*=1.-scan*.35*(.5+.5*sin(u.y*res.y*3.14159));
+ // grain
+ c+=(h(u*res+t)-.5)*grain*.35;
+ // vignette
+ float v=smoothstep(.9,.25,length((uv-.5)*vec2(asp>1.?1.:1.,1.)));
+ c*=mix(1.,v,vig);
+ // flash + fade
+ c+=I*I*.5;
+ c*=1.-fade;
+ gl_FragColor=vec4(c,1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(w=>gl.texParameteri(gl.TEXTURE_2D,w,gl.CLAMP_TO_EDGE));
+[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER].forEach(f=>gl.texParameteri(gl.TEXTURE_2D,f,gl.LINEAR));
+const U=n=>gl.getUniformLocation(pr,n);
+
+const DEF={rgb:0,chroma:0,glitch:0,shake:0,bloom:0,neon:0,contrast:1,sat:1,temp:0,vig:0,grain:0,scan:0,vhs:0,leak:0,zoom:0,pixel:0,fade:0};
+const META={rgb:['RGBずれ',0,1,.01],chroma:['色収差(放射)',0,1,.01],glitch:['グリッチ',0,1,.01],shake:['シェイク',0,1,.01],bloom:['ブルーム',0,1,.01],neon:['ネオン輪郭',0,1,.01],
+contrast:['コントラスト',.5,2,.01],sat:['彩度',0,2,.01],temp:['色温度',-1,1,.01],vig:['ビネット',0,1,.01],grain:['フィルムグレイン',0,1,.01],scan:['スキャンライン',0,1,.01],vhs:['VHS',0,1,.01],leak:['ライトリーク',0,1,.01],pixel:['ピクセル化',0,1,.01],fade:['フェード黒',0,1,.01]};
+const P={...DEF};
+const PRESETS={
+ 'なし':{},
+ 'インパクト':{rgb:.5,chroma:.3,glitch:.3,shake:.4,bloom:.4,contrast:1.25,sat:1.2,vig:.4,grain:.2},
+ 'シネマティック':{bloom:.35,contrast:1.2,sat:.9,temp:.3,vig:.6,grain:.35,leak:.2},
+ 'サイバーパンク':{rgb:.4,chroma:.4,neon:.5,bloom:.7,contrast:1.3,sat:1.5,temp:-.4,scan:.3,glitch:.15},
+ 'VHS':{vhs:.8,rgb:.3,scan:.5,grain:.5,sat:1.1,contrast:1.1,vig:.3},
+ 'グリッチ':{glitch:.8,rgb:.7,shake:.5,scan:.2,contrast:1.2},
+ 'ドリーム':{bloom:1,leak:.7,sat:1.3,temp:.2,contrast:.95,vig:.3,grain:.1},
+ 'ネオン':{neon:1,bloom:.5,contrast:1.4,sat:.6,vig:.5},
+};
+const ctr=$('#controls');
+for(const k in META){const[m,a,b,s]=META[k];const r=document.createElement('div');r.className='row';
+ r.innerHTML=`<span>${m}</span><input type=range min=${a} max=${b} step=${s} id=s_${k}><span id=v_${k}></span>`;ctr.appendChild(r);
+ r.querySelector('input').oninput=e=>{P[k]=+e.target.value;sync()}}
+function sync(){for(const k in META){$('#s_'+k).value=P[k];$('#v_'+k).textContent=(+P[k]).toFixed(2)}}
+function apply(o){Object.assign(P,DEF,o);sync()}
+for(const n in PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>apply(PRESETS[n]);$('#presets').appendChild(b)}
+apply(PRESETS['インパクト']);
+
+let src=null,isVid=false,vid=document.createElement('video'),img=null,imp=0,t0=performance.now();
+vid.loop=true;vid.playsInline=true;vid.crossOrigin='anonymous';
+function load(f){if(!f)return;const url=URL.createObjectURL(f);$('#drop').style.display='none';
+ if(f.type.startsWith('video')){isVid=true;vid.src=url;vid.muted=false;vid.onloadedmetadata=()=>{setSize(vid.videoWidth,vid.videoHeight);vid.play()};src=vid}
+ else{isVid=false;img=new Image();img.onload=()=>{setSize(img.naturalWidth,img.naturalHeight);src=img};img.src=url}}
+function setSize(w,h){const m=Math.min(1,1920/Math.max(w,h));cv.width=Math.round(w*m)&~1;cv.height=Math.round(h*m)&~1;gl.viewport(0,0,cv.width,cv.height)}
+$('#file').onchange=e=>load(e.target.files[0]);
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+$('#play').onclick=()=>{if(isVid)vid.paused?vid.play():vid.pause()};
+$('#seek').oninput=e=>{if(isVid&&vid.duration)vid.currentTime=e.target.value/1000*vid.duration};
+const hit=()=>imp=1;$('#impact').onclick=hit;
+addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='INPUT'){e.preventDefault();hit()}});
+$('#bpm').oninput=e=>$('#bpmv').textContent=e.target.value;
+let lastBeat=0;
+function frame(now){requestAnimationFrame(frame);const t=(now-t0)/1000;
+ if($('#beat').checked){const per=60/$('#bpm').value;if(t-lastBeat>=per){lastBeat=t;imp=Math.max(imp,.7)}}
+ imp*=.9;if(imp<.005)imp=0;
+ if(src&&(!isVid||vid.readyState>=2)){
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
+ }else if(!src){gl.clearColor(.03,.03,.06,1);gl.clear(gl.COLOR_BUFFER_BIT);return}
+ gl.uniform1f(U('t'),t);gl.uniform1f(U('imp'),imp);gl.uniform1f(U('asp'),cv.width/cv.height);gl.uniform2f(U('res'),cv.width,cv.height);
+ for(const k in DEF)gl.uniform1f(U(k),P[k]);
+ gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+ if(isVid&&vid.duration&&document.activeElement!==$('#seek'))$('#seek').value=vid.currentTime/vid.duration*1000;}
+requestAnimationFrame(frame);
+
+$('#png').onclick=()=>{const a=document.createElement('a');a.download='fx.png';a.href=cv.toDataURL('image/png');a.click()};
+let mr=null;
+$('#rec').onclick=async()=>{
+ if(mr){mr.stop();return}
+ if(!src)return alert('先にファイルを開いてください');
+ const stream=cv.captureStream(30);
+ if(isVid){try{const ac=new AudioContext();const s=ac.createMediaElementSource(vid);const d=ac.createMediaStreamDestination();s.connect(d);s.connect(ac.destination);d.stream.getAudioTracks().forEach(x=>stream.addTrack(x))}catch(e){}
+  vid.currentTime=0;vid.play()}
+ const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+ const chunks=[];mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:12e6});
+ mr.ondataavailable=e=>chunks.push(e.data);
+ mr.onstop=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type:mime.split(';')[0]}));a.download='fx.'+(mime.startsWith('video/mp4')?'mp4':'webm');a.click();mr=null;$('#rec').textContent='● 録画(MP4)'};
+ mr.start();$('#rec').textContent='■ 停止して保存';
+ if(isVid)vid.onended=()=>mr&&mr.stop();
+};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
